@@ -22,6 +22,7 @@
 </header>
 
 <main>
+  <div id="offerBanner" class="offer-banner" hidden>⛔ সব অফার বন্ধ আছে — কোনো ডিসকাউন্ট বা পুল নেই</div>
   <!-- ============ SCAN ============ -->
   <section id="view-scan" class="view active">
     <div id="cam" class="cam">
@@ -68,6 +69,32 @@
     <h2>ডেটা আপডেট ও সেটিংস</h2>
 
     <div class="card" id="statusCard"></div>
+
+    <div class="card" id="offerCard">
+      <h3>অফার চালু / বন্ধ (সব স্টাফের জন্য)</h3>
+      <div id="offerState"></div>
+      <p id="offerHint" class="muted small"></p>
+      <button id="offerToggle" class="danger">…</button>
+      <div id="offerManual" class="prev" hidden></div>
+      <details class="adm">
+        <summary>অ্যাডমিন সেটআপ (একবারই, শুধু ম্যানেজারের ফোনে)</summary>
+        <p class="muted small" id="admState"></p>
+        <label class="fld">রিপোজিটরি (user/Repo)
+          <input id="ghRepo" type="text" autocapitalize="off" autocomplete="off">
+        </label>
+        <label class="fld">GitHub টোকেন
+          <input id="ghTok" type="password" autocomplete="off" placeholder="github_pat_…">
+        </label>
+        <div class="btns"><button id="ghSave" class="ghost">সেভ করুন</button><button id="ghTokClear" class="link" hidden>টোকেন মুছুন</button></div>
+        <ol class="how small">
+          <li>GitHub → ছবিতে ক্লিক → <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b></li>
+          <li><b>Repository access → Only select repositories</b> → আপনার এই রিপো বাছুন</li>
+          <li><b>Permissions → Repository permissions → Contents → Read and write</b></li>
+          <li>মেয়াদ বাছুন → <b>Generate token</b> → কপি করে উপরের ঘরে বসান → সেভ</li>
+        </ol>
+        <p class="muted small">⚠️ টোকেন পাসওয়ার্ডের মতো। শুধু ম্যানেজারের ফোনে রাখুন, কাউকে দেবেন না। কখনো সন্দেহ হলে GitHub থেকে টোকেন মুছে দিন।</p>
+      </details>
+    </div>
 
     <div class="card">
       <h3>১. স্টক ফাইল</h3>
