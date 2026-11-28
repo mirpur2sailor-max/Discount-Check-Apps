@@ -1,6 +1,7 @@
 /* Discount Scanner — Sailor outlet tool. Plain JS, no build step. */
 (function () {
   'use strict';
+  var DATA_DIR = 'data/'; // flat build sets this to ''
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var norm = SailorParse.norm;
@@ -35,14 +36,14 @@
   function idbDel(k) { return idb().then(function (db) { return new Promise(function (res) { var t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = res; }); }).catch(function () { }); }
 
   /* ---------------- Data / rules ---------------- */
-  var S = { stock: null, disc: null, rows: [], byBarcode: new Map(), byKey: new Map(), src: { stock: 'github', disc: 'github' }, groups: null };
+  var S = { offer: { enabled: true }, stock: null, disc: null, rows: [], byBarcode: new Map(), byKey: new Map(), src: { stock: 'github', disc: 'github' }, groups: null };
 
   function fetchJSON(u) { return fetch(u, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); }); }
 
   function seasonYear(s) { var m = String(s || '').match(/(?:19|20)\d{2}/g); return m ? +m[m.length - 1] : null; }
 
   function build() {
-    var st = S.stock, d = S.disc = SailorParse.normalizeDiscounts(S.disc), rule = d.yearRule, vat = d.vat;
+    var st = S.stock, d = S.disc = SailorParse.normalizeDiscounts(S.disc), rule = d.yearRule, vat = d.vat, off = S.offer.enabled === false;
     var acc = new Set(vat.accessoryLabels.map(norm));
     var lists = d.lists.map(function (l) { return { pct: l.pct, name: l.name, keys: new Set(l.keys), bcs: new Set(l.barcodes) }; });
     var pull = d.pull ? { keys: new Set(d.pull.keys), bcs: new Set(d.pull.barcodes) } : null;
@@ -51,8 +52,9 @@
       var r = { barcode: a[0], style: a[1], colour: a[2], size: a[3], mc: a[4], label: a[5], gender: a[6], cat: a[7], season: a[8], a01: a[9], qty: a[10], mrp: a[11] };
       r.key = norm(r.style + ' ' + (r.colour || 'N/A'));
       var pct = 0, src = '', y = seasonYear(r.season);
-      r.pull = !!(pull && (pull.keys.has(r.key) || pull.bcs.has(r.barcode)));
-      if (r.pull) { src = 'পুল লিস্টে আছে · কোনো ডিসকাউন্ট নেই'; }
+      r.pull = !off && !!(pull && (pull.keys.has(r.key) || pull.bcs.has(r.barcode)));
+      if (off) { src = ''; }
+      else if (r.pull) { src = 'পুল লিস্টে আছে · কোনো ডিসকাউন্ট নেই'; }
       else {
         if (rule.enabled && rule.pct && y && y <= rule.maxYear) { pct = rule.pct; src = 'সিজন (A02) ' + rule.maxYear + ' বা আগের'; }
         for (var i = 0; i < lists.length; i++) {
@@ -73,14 +75,17 @@
     });
   }
 
+  function normOffer(o) { o = o || {}; return { enabled: o.enabled !== false, updated: o.updated || '', note: o.note || '' }; }
+  function fetchOffer() { return fetchJSON(DATA_DIR + 'offer.json').then(normOffer).catch(function () { return { enabled: true, updated: '', note: '' }; }); }
+
   function loadData() {
     return Promise.all([idbGet('stock'), idbGet('discounts')]).then(function (loc) {
-      var pS = loc[0] ? Promise.resolve(loc[0]) : fetchJSON('data/stock.json');
-      var pD = loc[1] ? Promise.resolve(loc[1]) : fetchJSON('data/discounts.json');
+      var pS = loc[0] ? Promise.resolve(loc[0]) : fetchJSON(DATA_DIR + 'stock.json');
+      var pD = loc[1] ? Promise.resolve(loc[1]) : fetchJSON(DATA_DIR + 'discounts.json');
       S.src.stock = loc[0] ? 'phone' : 'github'; S.src.disc = loc[1] ? 'phone' : 'github';
-      return Promise.all([pS, pD]);
+      return Promise.all([pS, pD, fetchOffer()]);
     }).then(function (x) {
-      S.stock = x[0]; S.disc = x[1]; build(); afterLoad();
+      S.stock = x[0]; S.disc = x[1]; S.offer = x[2]; build(); afterLoad();
     }).catch(function (e) {
       var b = $('#dataBadge'); b.textContent = 'ডেটা লোড হয়নি'; b.classList.add('warn');
       toast('ডেটা লোড করা যায়নি — ইন্টারনেট চেক করুন');
@@ -93,7 +98,10 @@
     var local = S.src.stock === 'phone' || S.src.disc === 'phone';
     b.textContent = 'স্টক: ' + S.stock.updated + (local ? ' · ফোন' : '');
     b.classList.toggle('warn', local);
-    renderStatus(); renderList(true); resetDraft(); renderHistory();
+    if (S.offer.enabled === false) { b.textContent = 'অফার বন্ধ · স্টক: ' + S.stock.updated; b.classList.add('warn'); }
+    $('#offerBanner').hidden = S.offer.enabled !== false;
+    renderStatus(); renderList(true); resetDraft(); renderHistory(); renderOffer();
+    if (!S.rows.length) { b.textContent = 'স্টক দিন'; b.classList.add('warn'); showView('data'); toast('প্রথমে ডেটা ট্যাব থেকে আপনার স্টক ফাইল দিন'); }
   }
 
   /* ---------------- Result rendering ---------------- */
@@ -378,7 +386,7 @@
   $$('.tabs button').forEach(function (b) { b.addEventListener('click', function () { showView(b.dataset.view); }); });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { if (sc.running) { sc._resume = true; stopCam(); } }
-    else if (sc._resume && curView === 'scan') { sc._resume = false; startCam(); }
+    else { if (sc._resume && curView === 'scan') { sc._resume = false; startCam(); } if (S.stock) refreshOffer(); }
   });
 
   /* ---------------- Display list ---------------- */
@@ -479,6 +487,7 @@
     $('#statusCard').innerHTML = '<h3>বর্তমান ডেটা</h3><div class="muted small">' +
       'স্টক: <b>' + esc(st.updated) + '</b> · ' + fmt(st.count) + ' বারকোড · ' + fmt(st.pieces) + ' পিস · উৎস: ' + (S.src.stock === 'phone' ? 'এই ফোন' : 'GitHub') + '<br>' +
       'অফার আপডেট: ' + esc(d.updated || '') + ' · উৎস: ' + (S.src.disc === 'phone' ? 'এই ফোন' : 'GitHub') + '<br>' +
+      (S.offer.enabled === false ? '<b>অফার: বন্ধ</b> (সব পণ্যে নো ডিসকাউন্ট)<br>' : '') +
       'পুল: ' + (d.pull ? fmt(pulled) + ' বারকোড (' + fmt(d.pull.keys.length) + ' স্টাইল-কালার)' : 'নেই') + '<br>' +
       (d.yearRule.enabled ? 'A02 ' + d.yearRule.maxYear + ' বা আগের → ' + pctTxt(d.yearRule.pct) + '%<br>' : '') +
       (d.lists.length ? 'লিস্ট: ' + d.lists.map(function (l) { return pctTxt(l.pct) + '%'; }).join(', ') + '<br>' : '') +
@@ -558,6 +567,89 @@
     if (!confirm('এই ফোনে রাখা ফাইল মুছে GitHub-এর ডেটা ব্যবহার করবেন?')) return;
     Promise.all([idbDel('stock'), idbDel('discounts')]).then(loadData).then(function () { toast('GitHub ডেটায় ফিরে এসেছে'); });
   });
+
+  /* ---------------- Offer master switch (ON/OFF for every user) ---------------- */
+  var tok = function () { return store.get('ghTok', ''); };
+  function repoGuess() {
+    var m = location.hostname.match(/^([^.]+)\.github\.io$/i), seg = location.pathname.split('/')[1];
+    return m && seg ? m[1] + '/' + seg : '';
+  }
+  var repoName = function () { return store.get('ghRepo', '') || repoGuess(); };
+  var b64 = function (s) { return btoa(unescape(encodeURIComponent(s))); };
+
+  function ghSetOffer(enabled) {
+    var rp = repoName(), t = tok();
+    if (!/^[^\/\s]+\/[^\/\s]+$/.test(rp)) return Promise.reject(new Error('রিপোজিটরির নাম পাওয়া যায়নি (যেমন: user/Repo)। অ্যাডমিন সেটআপে লিখুন।'));
+    var url = 'https://api.github.com/repos/' + rp + '/contents/' + DATA_DIR + 'offer.json';
+    var H = { Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    var fail = function (r) {
+      var m = 'GitHub ত্রুটি (' + r.status + ')';
+      if (r.status === 401) m = 'টোকেন ভুল বা মেয়াদ শেষ। নতুন টোকেন বানিয়ে দিন।';
+      else if (r.status === 403 || r.status === 404) m = 'অনুমতি নেই বা রিপোজিটরির নাম ভুল। টোকেনে এই রিপোর "Contents: Read and write" অনুমতি আছে কিনা দেখুন।';
+      return new Error(m);
+    };
+    return fetch(url, { headers: H, cache: 'no-store' }).then(function (r) {
+      if (r.status === 404) return null; if (!r.ok) throw fail(r); return r.json();
+    }).then(function (cur) {
+      var data = { enabled: enabled, updated: new Date().toISOString(), note: enabled ? 'অফার চালু' : 'সব অফার বন্ধ' };
+      var body = { message: 'Offer ' + (enabled ? 'ON' : 'OFF') + ' (from app)', content: b64(JSON.stringify(data, null, 2) + '\n') };
+      if (cur && cur.sha) body.sha = cur.sha;
+      return fetch(url, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify(body) }).then(function (r) {
+        if (!r.ok) throw fail(r); return data;
+      });
+    });
+  }
+
+  function renderOffer() {
+    var on = S.offer.enabled !== false, adm = !!tok();
+    $('#offerState').innerHTML = on ? '<span class="pill ok">✅ অফার চালু</span>' : '<span class="pill off">⛔ অফার বন্ধ</span>';
+    var btn = $('#offerToggle');
+    btn.textContent = on ? '⛔ সব অফার বন্ধ করুন' : '✅ অফার আবার চালু করুন';
+    btn.className = on ? 'danger' : 'primary';
+    $('#offerHint').textContent = on
+      ? 'বন্ধ করলে সব পণ্যে "নো ডিসকাউন্ট" দেখাবে (পুলও থাকবে না)। ভ্যাটসহ দাম ও অন্য সব তথ্য আগের মতোই দেখাবে।'
+      : 'এখন সব পণ্যে নো ডিসকাউন্ট দেখাচ্ছে। আগের লিস্ট, পুল ও নিয়ম সংরক্ষিত আছে — চালু করলে আবার আগের মতো কাজ করবে।';
+    $('#admState').textContent = adm ? '✓ অ্যাডমিন টোকেন সেভ করা আছে — এক চাপেই সবার জন্য আপডেট হবে।' : 'টোকেন নেই — "সবার জন্য" আপডেটে নিচের হাতে-করা ধাপ লাগবে।';
+    $('#ghRepo').value = repoName(); $('#ghTok').value = '';
+    $('#ghTokClear').hidden = !adm;
+  }
+  function manualSteps(enabled) {
+    var rp = repoName(), data = JSON.stringify({ enabled: enabled, updated: new Date().toISOString(), note: enabled ? 'অফার চালু' : 'সব অফার বন্ধ' }, null, 2) + '\n';
+    var box = $('#offerManual'); box.hidden = false;
+    box.innerHTML = '<b>হাতে করার ধাপ (' + (enabled ? 'চালু' : 'বন্ধ') + '):</b><ol class="how"><li>GitHub-এ রিপো খুলুন' + (rp ? ' (<code>' + esc(rp) + '</code>)' : '') + ' → <code>' + DATA_DIR + 'offer.json</code></li>' +
+      '<li>উপরে ডানে ✏️ (Edit) চাপুন</li><li><code>"enabled": ' + (!enabled) + '</code> বদলে <code>"enabled": <b>' + enabled + '</b></code> লিখুন</li><li><b>Commit changes</b> চাপুন</li></ol>' +
+      '<button class="ghost" id="offerDl">⬇ offer.json ডাউনলোড</button> <span class="muted small">(ফাইল আপলোডও করা যায়)</span>';
+    $('#offerDl').onclick = function () { download(data, 'offer.json'); };
+  }
+  $('#offerToggle').addEventListener('click', function () {
+    var enable = S.offer.enabled === false;
+    var msg = enable ? 'অফার আবার চালু করবেন? সব স্টাফের অ্যাপে আগের মতো ডিসকাউন্ট/পুল দেখাবে।'
+      : 'সব অফার বন্ধ করবেন?\n\n• সব পণ্যে "নো ডিসকাউন্ট" দেখাবে\n• পুল দেখাবে না\n• সব স্টাফের অ্যাপে কার্যকর হবে';
+    if (!confirm(msg)) return;
+    if (!tok()) { manualSteps(enable); toast('টোকেন নেই — নিচের ধাপ অনুসরণ করুন'); return; }
+    var btn = $('#offerToggle'); btn.disabled = true; btn.textContent = 'আপডেট হচ্ছে…';
+    ghSetOffer(enable).then(function (data) {
+      S.offer = normOffer(data); build(); afterLoad(); $('#offerManual').hidden = true;
+      toast('✓ GitHub-এ আপডেট হয়েছে — ১-২ মিনিটে সবার ফোনে কার্যকর হবে');
+    }).catch(function (e) { toast(e.message || 'আপডেট হয়নি'); manualSteps(enable); })
+      .then(function () { btn.disabled = false; renderOffer(); });
+  });
+  $('#ghSave').addEventListener('click', function () {
+    var t = $('#ghTok').value.trim(), r = $('#ghRepo').value.trim();
+    if (r) store.set('ghRepo', r);
+    if (t) { store.set('ghTok', t); toast('টোকেন সেভ হয়েছে (শুধু এই ফোনে)'); } else toast('রিপোর নাম সেভ হয়েছে');
+    renderOffer();
+  });
+  $('#ghTokClear').addEventListener('click', function () { try { localStorage.removeItem('ghTok'); } catch (e) { } toast('টোকেন মুছে ফেলা হয়েছে'); renderOffer(); });
+
+  // pick up an ON/OFF change made by the manager without needing a manual reload
+  function refreshOffer() {
+    fetchOffer().then(function (o) {
+      if (!S.stock || o.enabled === S.offer.enabled) return;
+      S.offer = o; build(); afterLoad(); toast(o.enabled ? 'অফার চালু হয়েছে' : 'অফার বন্ধ করা হয়েছে');
+    });
+  }
+  setInterval(function () { if (!document.hidden) refreshOffer(); }, 120000);
 
   /* ---------------- Install (PWA) ---------------- */
   var deferred = null;
