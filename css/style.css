@@ -137,3 +137,6 @@ ol.how{padding-left:20px;margin:6px 0}
 details.adm{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 details.adm summary{cursor:pointer;font-weight:600;font-size:.92rem}
 #offerManual{margin-top:10px;color:var(--ink)}#offerManual[hidden]{display:none}
+
+.modal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px}
+.modal .box{background:var(--surface);color:var(--ink);border-radius:var(--r);padding:18px;width:100%;max-width:360px}
