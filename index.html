@@ -98,10 +98,12 @@
 
     <div class="card">
       <h3>১. স্টক ফাইল</h3>
-      <p class="muted">Stock Report (.xlsx) দিন। কস্ট/CPU কলাম ফাইলে আসবে না — শুধু দরকারি তথ্য নেওয়া হবে।</p>
+      <p class="muted">সফটওয়্যার থেকে ডাউনলোড করা <b>Stock Report (.xlsx) সরাসরি</b> দিন — কপি/অন্য ফরম্যাটে নেওয়া লাগবে না। শূন্য স্টকের সারি ও ফুটার নিজেই বাদ যাবে; কস্ট/CPU কলাম ফাইলে আসবে না। কম্পিউটার থেকে করলে সবচেয়ে দ্রুত হয়।</p>
       <input id="fileStock" type="file" accept=".xlsx,.xls" hidden>
       <button class="primary" data-pick="fileStock">স্টক ফাইল বাছুন</button>
       <div id="stockPrev" class="prev"></div>
+      <button id="stockPub" class="primary pub" hidden style="margin-top:10px;width:100%">🚀 সবার জন্য প্রকাশ করুন</button>
+      <div id="pubNote" class="muted small"></div>
     </div>
 
     <div class="card">
@@ -159,11 +161,12 @@
     <div class="card">
       <h3>৬. প্রয়োগ করুন</h3>
       <div class="btns">
-        <button id="applyLocal" class="primary">এই ফোনে ব্যবহার করুন</button>
+        <button id="pubAll" class="primary pub" style="width:100%">🚀 সবার জন্য প্রকাশ করুন</button>
+        <button id="applyLocal" class="ghost">এই ফোনে ব্যবহার করুন</button>
         <button id="dlStock" class="ghost">⬇ stock.json</button>
         <button id="dlDisc" class="ghost">⬇ discounts.json</button>
       </div>
-      <p class="muted small">সবার ফোনে আপডেট করতে ডাউনলোড করা ফাইল GitHub-এর <code>data</code> ফোল্ডারে আপলোড করুন।</p>
+      <p class="muted small">"প্রকাশ করুন" চাপলে নতুন স্টক/অফার নিয়ম সরাসরি GitHub-এ চলে যায়। (টোকেন না থাকলে ফাইল ডাউনলোড করে GitHub-এর <code>data</code> ফোল্ডারে আপলোড করুন।)</p>
       <button id="resetLocal" class="link">ফোনে রাখা ফাইল মুছে GitHub ডেটায় ফিরে যান</button>
     </div>
 
