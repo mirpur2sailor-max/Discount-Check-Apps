@@ -85,12 +85,15 @@
         <label class="fld">GitHub টোকেন
           <input id="ghTok" type="password" autocomplete="off" placeholder="github_pat_…">
         </label>
+        <label class="fld">অ্যাডমিন পাসওয়ার্ড (নিজে ঠিক করুন, কমপক্ষে ৮ অক্ষর)
+          <input id="ghPass" type="password" autocomplete="new-password" placeholder="প্রকাশ/অফার বদলের সময় এটি চাইবে">
+        </label>
         <div class="btns"><button id="ghSave" class="ghost">সেভ করুন</button><button id="ghTokClear" class="link" hidden>টোকেন মুছুন</button></div>
         <ol class="how small">
           <li>GitHub → ছবিতে ক্লিক → <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b></li>
           <li><b>Repository access → Only select repositories</b> → আপনার এই রিপো বাছুন</li>
           <li><b>Permissions → Repository permissions → Contents → Read and write</b></li>
-          <li>মেয়াদ বাছুন → <b>Generate token</b> → কপি করে উপরের ঘরে বসান → সেভ</li>
+          <li>মেয়াদ বাছুন → <b>Generate token</b> → কপি করে উপরের ঘরে বসান → নিজের পাসওয়ার্ড দিন → সেভ</li>
         </ol>
         <p class="muted small">⚠️ টোকেন পাসওয়ার্ডের মতো। শুধু ম্যানেজারের ফোনে রাখুন, কাউকে দেবেন না। কখনো সন্দেহ হলে GitHub থেকে টোকেন মুছে দিন।</p>
       </details>
