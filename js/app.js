@@ -574,7 +574,43 @@
   });
 
   /* ---------------- Offer master switch (ON/OFF for every user) ---------------- */
-  var tok = function () { return store.get('ghTok', ''); };
+  /* token is kept encrypted (AES-GCM, key from the admin password via PBKDF2) — password is asked when publishing */
+  var hasTok = function () { return !!(store.get('ghTokEnc', null) || store.get('ghTok', '')); };
+  var enc8 = function (s) { return new TextEncoder().encode(s); };
+  var toB = function (u8) { var s = ''; for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); };
+  var fromB = function (b) { var s = atob(b), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+  function deriveKey(pw, salt) {
+    return crypto.subtle.importKey('raw', enc8(pw), 'PBKDF2', false, ['deriveKey']).then(function (km) {
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: 250000, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    });
+  }
+  function encryptTok(token, pw) {
+    var salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    return deriveKey(pw, salt).then(function (k) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, enc8(token)); })
+      .then(function (ct) { return { s: toB(salt), i: toB(iv), c: toB(new Uint8Array(ct)) }; });
+  }
+  function decryptTok(o, pw) {
+    return deriveKey(pw, fromB(o.s)).then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB(o.i) }, k, fromB(o.c)); })
+      .then(function (pt) { return new TextDecoder().decode(pt); })
+      .catch(function () { var e = new Error('অ্যাডমিন পাসওয়ার্ড ভুল।'); e.code = 'pw'; throw e; });
+  }
+  function askPassword(msg) {
+    return new Promise(function (res, rej) {
+      var o = document.createElement('div'); o.className = 'modal';
+      o.innerHTML = '<form class="box"><h3>অ্যাডমিন পাসওয়ার্ড</h3><p class="muted small">' + esc(msg || '') + '</p><input type="password" autocomplete="off" required><div class="btns" style="margin-top:12px"><button class="primary" type="submit">ঠিক আছে</button><button class="ghost" type="button" data-x>বাতিল</button></div></form>';
+      document.body.appendChild(o); var inp = o.querySelector('input'); setTimeout(function () { inp.focus(); }, 50);
+      var done = function () { o.remove(); };
+      o.querySelector('form').onsubmit = function (e) { e.preventDefault(); var v = inp.value; done(); res(v); };
+      o.querySelector('[data-x]').onclick = function () { done(); var e = new Error('বাতিল করা হয়েছে'); e.code = 'pw'; rej(e); };
+    });
+  }
+  var sess = { t: '', at: 0 };
+  function getTok(why) {
+    if (sess.t && Date.now() - sess.at < 10 * 60000) return Promise.resolve(sess.t);
+    var enc = store.get('ghTokEnc', null);
+    if (!enc) { var plain = store.get('ghTok', ''); return plain ? Promise.resolve(plain) : Promise.reject(new Error('টোকেন সেট করা নেই')); }
+    return askPassword(why).then(function (pw) { return decryptTok(enc, pw); }).then(function (t) { sess = { t: t, at: Date.now() }; return t; });
+  }
   function repoGuess() {
     var m = location.hostname.match(/^([^.]+)\.github\.io$/i), seg = location.pathname.split('/')[1];
     return m && seg ? m[1] + '/' + seg : '';
@@ -582,8 +618,8 @@
   var repoName = function () { return store.get('ghRepo', '') || repoGuess(); };
   var b64 = function (s) { return btoa(unescape(encodeURIComponent(s))); };
 
-  function ghSetOffer(enabled) {
-    var rp = repoName(), t = tok();
+  function ghSetOffer(enabled, t) {
+    var rp = repoName();
     if (!/^[^\/\s]+\/[^\/\s]+$/.test(rp)) return Promise.reject(new Error('রিপোজিটরির নাম পাওয়া যায়নি (যেমন: user/Repo)। অ্যাডমিন সেটআপে লিখুন।'));
     var url = 'https://api.github.com/repos/' + rp + '/contents/' + DATA_DIR + 'offer.json';
     var H = { Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
@@ -618,8 +654,8 @@
     else if (r.status === 409 || r.status === 422) m = 'ফাইল আপডেট সংঘর্ষ (' + r.status + ')। আবার চেষ্টা করুন।';
     return new Error(m);
   }
-  function ghPublishFile(name, text, message) {
-    var rp = repoName(), t = tok();
+  function ghPublishFile(name, text, message, t) {
+    var rp = repoName();
     if (!/^[^\/\s]+\/[^\/\s]+$/.test(rp)) return Promise.reject(new Error('রিপোজিটরির নাম পাওয়া যায়নি (যেমন: user/Repo)। অ্যাডমিন সেটআপে লিখুন।'));
     var dir = DATA_DIR.replace(/\/$/, ''), base = 'https://api.github.com/repos/' + rp + '/contents/';
     var H = { Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
@@ -633,7 +669,7 @@
     }).then(function (r) { if (!r.ok) throw ghErr(r); return r.json(); });
   }
   function renderPubHint() {
-    var has = !!tok();
+    var has = hasTok();
     $$('.pub').forEach(function (b) { b.disabled = false; });
     $('#pubNote').textContent = has ? '' : '⚠️ সবার জন্য প্রকাশ করতে ডেটা ট্যাবের ওপরের "অ্যাডমিন সেটআপে" একবার GitHub টোকেন বসাতে হবে। না বসালে "এই ফোনে ব্যবহার" বা ডাউনলোড ব্যবহার করুন।';
   }
@@ -643,13 +679,14 @@
     if (D.stockDirty && D.stock) jobs.push({ name: 'stock.json', obj: D.stock, msg: 'Stock update ' + D.stock.updated + ' (from app)' });
     if (D.dirty) { D.disc.updated = day; jobs.push({ name: 'discounts.json', obj: D.disc, msg: 'Offer rules update ' + day + ' (from app)' }); }
     if (!jobs.length) { toast('প্রকাশ করার মতো কোনো পরিবর্তন নেই'); return; }
-    if (!tok()) { renderPubHint(); var ad = $('details.adm'); if (ad) ad.open = true; toast('আগে অ্যাডমিন টোকেন সেট করুন'); $('#offerCard').scrollIntoView({ behavior: 'smooth' }); return; }
+    if (!hasTok()) { renderPubHint(); var ad = $('details.adm'); if (ad) ad.open = true; toast('আগে অ্যাডমিন টোকেন সেট করুন'); $('#offerCard').scrollIntoView({ behavior: 'smooth' }); return; }
     if (!confirm('সব স্টাফের জন্য প্রকাশ করবেন?\n\n' + jobs.map(function (j) { return '• ' + j.name; }).join('\n') + '\n\n১–২ মিনিটের মধ্যে সবার ফোনে নতুন ডেটা আসবে।')) return;
     var all = $$('.pub'), old = btn.textContent; all.forEach(function (b) { b.disabled = true; });
-    var chain = Promise.resolve();
+    var chain = getTok('সবার জন্য প্রকাশ করতে পাসওয়ার্ড দিন।');
     jobs.forEach(function (j) {
-      chain = chain.then(function () { btn.textContent = 'প্রকাশ হচ্ছে… ' + j.name; return ghPublishFile(j.name, JSON.stringify(j.obj), j.msg); });
+      chain = chain.then(function (t) { btn.textContent = 'প্রকাশ হচ্ছে… ' + j.name; return ghPublishFile(j.name, JSON.stringify(j.obj), j.msg, t).then(function () { return t; }); });
     });
+    chain = chain.then(function () { });
     chain.then(function () {
       var ps = [];
       jobs.forEach(function (j) {
@@ -665,7 +702,7 @@
   $$('.pub').forEach(function (b) { b.addEventListener('click', function () { publish(b); }); });
 
   function renderOffer() {
-    var on = S.offer.enabled !== false, adm = !!tok();
+    var on = S.offer.enabled !== false, adm = hasTok();
     $('#offerState').innerHTML = on ? '<span class="pill ok">✅ অফার চালু</span>' : '<span class="pill off">⛔ অফার বন্ধ</span>';
     var btn = $('#offerToggle');
     btn.textContent = on ? '⛔ সব অফার বন্ধ করুন' : '✅ অফার আবার চালু করুন';
@@ -674,7 +711,7 @@
       ? 'বন্ধ করলে সব পণ্যে "নো ডিসকাউন্ট" দেখাবে (পুলও থাকবে না)। ভ্যাটসহ দাম ও অন্য সব তথ্য আগের মতোই দেখাবে।'
       : 'এখন সব পণ্যে নো ডিসকাউন্ট দেখাচ্ছে। আগের লিস্ট, পুল ও নিয়ম সংরক্ষিত আছে — চালু করলে আবার আগের মতো কাজ করবে।';
     $('#admState').textContent = adm ? '✓ অ্যাডমিন টোকেন সেভ করা আছে — এক চাপেই সবার জন্য আপডেট হবে।' : 'টোকেন নেই — "সবার জন্য" আপডেটে নিচের হাতে-করা ধাপ লাগবে।';
-    $('#ghRepo').value = repoName(); $('#ghTok').value = '';
+    $('#ghRepo').value = repoName(); $('#ghTok').value = ''; $('#ghPass').value = '';
     $('#ghTokClear').hidden = !adm; renderPubHint();
   }
   function manualSteps(enabled) {
@@ -690,21 +727,26 @@
     var msg = enable ? 'অফার আবার চালু করবেন? সব স্টাফের অ্যাপে আগের মতো ডিসকাউন্ট/পুল দেখাবে।'
       : 'সব অফার বন্ধ করবেন?\n\n• সব পণ্যে "নো ডিসকাউন্ট" দেখাবে\n• পুল দেখাবে না\n• সব স্টাফের অ্যাপে কার্যকর হবে';
     if (!confirm(msg)) return;
-    if (!tok()) { manualSteps(enable); toast('টোকেন নেই — নিচের ধাপ অনুসরণ করুন'); return; }
+    if (!hasTok()) { manualSteps(enable); toast('টোকেন নেই — নিচের ধাপ অনুসরণ করুন'); return; }
     var btn = $('#offerToggle'); btn.disabled = true; btn.textContent = 'আপডেট হচ্ছে…';
-    ghSetOffer(enable).then(function (data) {
+    getTok('অফার ' + (enable ? 'চালু' : 'বন্ধ') + ' করতে পাসওয়ার্ড দিন।').then(function (t) { return ghSetOffer(enable, t); }).then(function (data) {
       S.offer = normOffer(data); build(); afterLoad(); $('#offerManual').hidden = true;
       toast('✓ GitHub-এ আপডেট হয়েছে — ১-২ মিনিটে সবার ফোনে কার্যকর হবে');
-    }).catch(function (e) { toast(e.message || 'আপডেট হয়নি'); manualSteps(enable); })
+    }).catch(function (e) { toast(e.message || 'আপডেট হয়নি'); if (e.code !== 'pw') manualSteps(enable); })
       .then(function () { btn.disabled = false; renderOffer(); });
   });
   $('#ghSave').addEventListener('click', function () {
-    var t = $('#ghTok').value.trim(), r = $('#ghRepo').value.trim();
+    var t = $('#ghTok').value.trim(), r = $('#ghRepo').value.trim(), pw = $('#ghPass').value;
     if (r) store.set('ghRepo', r);
-    if (t) { store.set('ghTok', t); toast('টোকেন সেভ হয়েছে (শুধু এই ফোনে)'); } else toast('রিপোর নাম সেভ হয়েছে');
-    renderOffer();
+    if (!t) { toast('রিপোর নাম সেভ হয়েছে'); renderOffer(); return; }
+    if (pw.length < 8) { toast('অ্যাডমিন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের দিন'); return; }
+    if (!(window.crypto && crypto.subtle)) { toast('এই ব্রাউজারে নিরাপদ সেভ চলে না — https লিংকে খুলুন'); return; }
+    encryptTok(t, pw).then(function (o) {
+      store.set('ghTokEnc', o); try { localStorage.removeItem('ghTok'); } catch (e) { } sess = { t: '', at: 0 };
+      $('#ghPass').value = ''; toast('টোকেন পাসওয়ার্ড দিয়ে লক করে সেভ হয়েছে (শুধু এই ডিভাইসে)'); renderOffer();
+    }).catch(function () { toast('সেভ হয়নি'); });
   });
-  $('#ghTokClear').addEventListener('click', function () { try { localStorage.removeItem('ghTok'); } catch (e) { } toast('টোকেন মুছে ফেলা হয়েছে'); renderOffer(); });
+  $('#ghTokClear').addEventListener('click', function () { try { localStorage.removeItem('ghTok'); localStorage.removeItem('ghTokEnc'); } catch (e) { } sess = { t: '', at: 0 }; toast('টোকেন মুছে ফেলা হয়েছে'); renderOffer(); });
 
   // pick up an ON/OFF change made by the manager without needing a manual reload
   function refreshOffer() {
