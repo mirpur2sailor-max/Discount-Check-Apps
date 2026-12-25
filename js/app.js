@@ -507,9 +507,14 @@
   var baseName = function (f) { return f.name.replace(/\.xlsx?$/i, ''); };
 
   $('#fileStock').addEventListener('change', function (e) {
-    var f = e.target.files[0]; if (!f) return; var el = $('#stockPrev'); prev(el, 'পড়া হচ্ছে… (কয়েক সেকেন্ড লাগতে পারে)', true);
-    loadXLSX().then(function () { return readFile(f); }).then(function (buf) { return SailorParse.parseStock(window.XLSX, buf, f.name); })
-      .then(function (st) { D.stock = st; D.stockDirty = true; prev(el, '✓ ' + fmt(st.count) + ' বারকোড, ' + fmt(st.pieces) + ' পিস পাওয়া গেছে (' + f.name + ')। নিচে "প্রয়োগ করুন"।', true); })
+    var f = e.target.files[0]; if (!f) return; var el = $('#stockPrev'); prev(el, 'পড়া হচ্ছে… বড় ফাইলে কম্পিউটারে ১০–২০ সেকেন্ড লাগতে পারে, অপেক্ষা করুন।', true);
+    $('#stockPub').hidden = true;
+    new Promise(function (r) { setTimeout(r, 60); }).then(loadXLSX).then(function () { return readFile(f); }).then(function (buf) { return SailorParse.parseStock(window.XLSX, buf, f.name); })
+      .then(function (st) {
+        D.stock = st; D.stockDirty = true;
+        prev(el, '✓ ' + fmt(st.count) + ' বারকোড (স্টক আছে), ' + fmt(st.pieces) + ' পিস · রিপোর্টের তারিখ ' + st.updated + (st.zeroSkipped ? ' · শূন্য স্টকের ' + fmt(st.zeroSkipped) + ' সারি বাদ' : '') + '।', true);
+        $('#stockPub').hidden = false; renderPubHint();
+      })
       .catch(function (err) { prev(el, err.message || String(err), false); });
     e.target.value = '';
   });
@@ -600,6 +605,65 @@
     });
   }
 
+  /* ---- publish stock.json / discounts.json straight to GitHub ---- */
+  function utf8b64(s) {
+    var bytes = new TextEncoder().encode(s), bin = '', CH = 0x8000;
+    for (var i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+    return btoa(bin);
+  }
+  function ghErr(r) {
+    var m = 'GitHub ত্রুটি (' + r.status + ')';
+    if (r.status === 401) m = 'টোকেন ভুল বা মেয়াদ শেষ। নতুন টোকেন বানিয়ে দিন।';
+    else if (r.status === 403 || r.status === 404) m = 'অনুমতি নেই বা রিপোজিটরির নাম ভুল। টোকেনে এই রিপোর "Contents: Read and write" অনুমতি আছে কিনা দেখুন।';
+    else if (r.status === 409 || r.status === 422) m = 'ফাইল আপডেট সংঘর্ষ (' + r.status + ')। আবার চেষ্টা করুন।';
+    return new Error(m);
+  }
+  function ghPublishFile(name, text, message) {
+    var rp = repoName(), t = tok();
+    if (!/^[^\/\s]+\/[^\/\s]+$/.test(rp)) return Promise.reject(new Error('রিপোজিটরির নাম পাওয়া যায়নি (যেমন: user/Repo)। অ্যাডমিন সেটআপে লিখুন।'));
+    var dir = DATA_DIR.replace(/\/$/, ''), base = 'https://api.github.com/repos/' + rp + '/contents/';
+    var H = { Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    // list the folder to get the current sha (the single-file GET refuses files > 1 MB)
+    return fetch(base + dir, { headers: H, cache: 'no-store' }).then(function (r) {
+      if (r.status === 404) return null; if (!r.ok) throw ghErr(r); return r.json();
+    }).then(function (list) {
+      var sha = null; (Array.isArray(list) ? list : []).forEach(function (x) { if (x.name === name) sha = x.sha; });
+      var body = { message: message, content: utf8b64(text) }; if (sha) body.sha = sha;
+      return fetch(base + DATA_DIR + name, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify(body) });
+    }).then(function (r) { if (!r.ok) throw ghErr(r); return r.json(); });
+  }
+  function renderPubHint() {
+    var has = !!tok();
+    $$('.pub').forEach(function (b) { b.disabled = false; });
+    $('#pubNote').textContent = has ? '' : '⚠️ সবার জন্য প্রকাশ করতে ডেটা ট্যাবের ওপরের "অ্যাডমিন সেটআপে" একবার GitHub টোকেন বসাতে হবে। না বসালে "এই ফোনে ব্যবহার" বা ডাউনলোড ব্যবহার করুন।';
+  }
+  function publish(btn) {
+    readRules();
+    var jobs = [], day = today();
+    if (D.stockDirty && D.stock) jobs.push({ name: 'stock.json', obj: D.stock, msg: 'Stock update ' + D.stock.updated + ' (from app)' });
+    if (D.dirty) { D.disc.updated = day; jobs.push({ name: 'discounts.json', obj: D.disc, msg: 'Offer rules update ' + day + ' (from app)' }); }
+    if (!jobs.length) { toast('প্রকাশ করার মতো কোনো পরিবর্তন নেই'); return; }
+    if (!tok()) { renderPubHint(); var ad = $('details.adm'); if (ad) ad.open = true; toast('আগে অ্যাডমিন টোকেন সেট করুন'); $('#offerCard').scrollIntoView({ behavior: 'smooth' }); return; }
+    if (!confirm('সব স্টাফের জন্য প্রকাশ করবেন?\n\n' + jobs.map(function (j) { return '• ' + j.name; }).join('\n') + '\n\n১–২ মিনিটের মধ্যে সবার ফোনে নতুন ডেটা আসবে।')) return;
+    var all = $$('.pub'), old = btn.textContent; all.forEach(function (b) { b.disabled = true; });
+    var chain = Promise.resolve();
+    jobs.forEach(function (j) {
+      chain = chain.then(function () { btn.textContent = 'প্রকাশ হচ্ছে… ' + j.name; return ghPublishFile(j.name, JSON.stringify(j.obj), j.msg); });
+    });
+    chain.then(function () {
+      var ps = [];
+      jobs.forEach(function (j) {
+        if (j.name === 'stock.json') { S.stock = j.obj; S.src.stock = 'github'; ps.push(idbDel('stock')); }
+        else { S.disc = j.obj; S.src.disc = 'github'; ps.push(idbDel('discounts')); }
+      });
+      return Promise.all(ps);
+    }).then(function () {
+      build(); afterLoad(); toast('✓ প্রকাশ হয়েছে — ১–২ মিনিটে সবার ফোনে কার্যকর হবে');
+    }).catch(function (e) { toast(e.message || 'প্রকাশ হয়নি'); })
+      .then(function () { all.forEach(function (b) { b.disabled = false; }); btn.textContent = old; });
+  }
+  $$('.pub').forEach(function (b) { b.addEventListener('click', function () { publish(b); }); });
+
   function renderOffer() {
     var on = S.offer.enabled !== false, adm = !!tok();
     $('#offerState').innerHTML = on ? '<span class="pill ok">✅ অফার চালু</span>' : '<span class="pill off">⛔ অফার বন্ধ</span>';
@@ -611,7 +675,7 @@
       : 'এখন সব পণ্যে নো ডিসকাউন্ট দেখাচ্ছে। আগের লিস্ট, পুল ও নিয়ম সংরক্ষিত আছে — চালু করলে আবার আগের মতো কাজ করবে।';
     $('#admState').textContent = adm ? '✓ অ্যাডমিন টোকেন সেভ করা আছে — এক চাপেই সবার জন্য আপডেট হবে।' : 'টোকেন নেই — "সবার জন্য" আপডেটে নিচের হাতে-করা ধাপ লাগবে।';
     $('#ghRepo').value = repoName(); $('#ghTok').value = '';
-    $('#ghTokClear').hidden = !adm;
+    $('#ghTokClear').hidden = !adm; renderPubHint();
   }
   function manualSteps(enabled) {
     var rp = repoName(), data = JSON.stringify({ enabled: enabled, updated: new Date().toISOString(), note: enabled ? 'অফার চালু' : 'সব অফার বন্ধ' }, null, 2) + '\n';
