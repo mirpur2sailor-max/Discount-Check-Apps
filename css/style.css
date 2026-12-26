@@ -140,3 +140,27 @@ details.adm summary{cursor:pointer;font-weight:600;font-size:.92rem}
 
 .modal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px}
 .modal .box{background:var(--surface);color:var(--ink);border-radius:var(--r);padding:18px;width:100%;max-width:360px}
+
+/* ---- v3 ---- */
+.top-r{display:flex;align-items:center;gap:8px}
+.lang{background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:99px;padding:6px 12px;font-weight:700;min-height:32px}
+.tabs em{font-style:normal}
+.small-btn{min-height:36px;padding:6px 12px;font-size:.85rem}
+.set-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}.set-head h2{margin:0;flex:1}
+.genbar{position:sticky;bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 6px);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.18);margin-top:12px;z-index:15}
+.genbar .btns{margin-top:6px}.genbar .btns button{flex:1}
+.addcell{display:flex;align-items:flex-end}.addcell button{width:100%}
+.fld span{display:block}
+.rrow{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.rrow input[type=checkbox]{width:22px;height:22px;flex:none}
+.rrow .rt{flex:1;min-width:0}.rrow .rt b{display:block}.rrow .rt small{color:var(--muted)}
+.rrow .pc{font-weight:800;font-size:1.1rem;white-space:nowrap}.rrow.off .rt,.rrow.off .pc{opacity:.45;text-decoration:line-through}
+.rrow button.x{border:0;background:none;color:var(--d50);font-size:1.1rem;padding:6px}
+.odc{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.odc h3{margin:0 0 8px}.odr{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.odr:first-of-type{border-top:0}
+.odr .pc{font-weight:800;font-size:1.15rem}.odr small{display:block;color:var(--muted)}
+.lock{max-width:420px;margin:24px auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:20px}
+.lock h2{margin-top:0}.lock .btns{margin-top:12px}.lock .primary{width:100%}
+.err{color:var(--d50);font-size:.9rem;min-height:1.2em}
+
+.pill.pull{background:rgba(105,65,198,.14);color:var(--pull)}
