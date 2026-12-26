@@ -1,7 +1,7 @@
 /* Service worker: works offline, but always tries the network first so GitHub updates show up quickly. */
-const VER = 'v4';
+const VER = 'v7';
 const CACHE = 'discount-scan-' + VER;
-const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/parse.js', 'libs/zxing.min.js', 'manifest.webmanifest',
+const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/parse.js', 'js/i18n.js', 'libs/zxing.min.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'data/stock.json', 'data/discounts.json', 'data/offer.json'];
 
 self.addEventListener('install', e => {
