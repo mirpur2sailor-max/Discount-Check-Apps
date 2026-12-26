@@ -115,32 +115,39 @@
   }
 
   var ACC_LABELS = ['ACCESSORIES', 'FOOTWEAR', 'FOOTWEAR ACCESSORIES', 'CARRIER'];
+  var uid = function () { return Math.random().toString(36).slice(2, 9); };
 
   function defaultDiscounts() {
     return {
-      version: 2, updated: new Date().toISOString().slice(0, 10),
-      defaultPct: 0,
-      yearRule: { enabled: true, maxYear: 2024, pct: 50 },
-      lists: [], pull: null,
+      version: 3, updated: new Date().toISOString().slice(0, 10),
+      defaultPct: 0, rules: [], styles: [], lists: [], pull: null,
       vat: { garments: 10, accessories: 7.5, accessoryLabels: ACC_LABELS.slice() }
     };
   }
+  function normRule(r) {
+    return { id: r.id || uid(), on: r.on !== false, pct: Number(r.pct) || 0,
+      yearOp: (r.yearOp === 'le' || r.yearOp === 'eq') ? r.yearOp : '', year: Number(r.year) || 0,
+      season: norm(r.season), label: norm(r.label), mc: norm(r.mc), cat: norm(r.cat) };
+  }
 
-  /* accepts old (v1) and new (v2) discounts.json */
+  /* accepts old (v1/v2) and new (v3) discounts.json */
   function normalizeDiscounts(d) {
     var n = defaultDiscounts(); d = d || {};
     n.updated = d.updated || n.updated;
     n.defaultPct = Number(d.defaultPct) || 0;
-    var y = d.yearRule || {};
-    n.yearRule = { enabled: y.enabled !== false && y.pct != null, maxYear: Number(y.maxYear) || 2024, pct: y.pct != null ? Number(y.pct) : 50 };
+    n.rules = (d.rules || []).map(normRule);
+    var y = d.yearRule;                      // v2 → v3: year rule becomes a normal rule
+    if (!d.rules && y && y.enabled !== false && Number(y.pct) > 0)
+      n.rules.push(normRule({ pct: y.pct, yearOp: 'le', year: y.maxYear || 2024 }));
+    n.styles = (d.styles || []).map(function (s) { return { id: s.id || uid(), on: s.on !== false, style: norm(s.style), colour: norm(s.colour), pct: Number(s.pct) || 0 }; });
     n.lists = (d.lists || []).map(function (l) { return { pct: Number(l.pct), name: l.name || '', added: l.added || '', keys: l.keys || [], barcodes: l.barcodes || [] }; });
-    n.pull = d.pull && ((d.pull.keys || []).length || (d.pull.barcodes || []).length) ? { name: d.pull.name || 'পুল লিস্ট', added: d.pull.added || '', keys: d.pull.keys || [], barcodes: d.pull.barcodes || [] } : null;
+    n.pull = d.pull && ((d.pull.keys || []).length || (d.pull.barcodes || []).length) ? { name: d.pull.name || 'Pull list', added: d.pull.added || '', keys: d.pull.keys || [], barcodes: d.pull.barcodes || [] } : null;
     var v = d.vat || {};
     n.vat = { garments: v.garments != null ? Number(v.garments) : 10, accessories: v.accessories != null ? Number(v.accessories) : 7.5,
       accessoryLabels: (v.accessoryLabels || ACC_LABELS).map(function (x) { return String(x).trim().toUpperCase(); }) };
     return n;
   }
 
-  var api = { norm: norm, parseStock: parseStock, parseDiscountList: parseDiscountList, parsePullList: parsePullList, defaultDiscounts: defaultDiscounts, normalizeDiscounts: normalizeDiscounts };
+  var api = { norm: norm, uid: uid, normRule: normRule, parseStock: parseStock, parseDiscountList: parseDiscountList, parsePullList: parsePullList, defaultDiscounts: defaultDiscounts, normalizeDiscounts: normalizeDiscounts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SailorParse = api;
 })(typeof self !== 'undefined' ? self : this);
