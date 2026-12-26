@@ -86,26 +86,30 @@
       <div class="card">
         <h3 data-i="s_rules"></h3>
         <p class="muted small" data-i="s_rules_help"></p>
+      </div>
 
-        <h4 class="sub" data-i="s_r1"></h4>
+      <div class="card segc">
+        <h3 data-i="s_r1"></h3>
+        <label class="fld"><span data-i="f_year_cond"></span><select id="r1Op"></select></label>
         <div class="grid2">
-          <label class="fld"><span data-i="f_year_cond"></span><select id="r1Op"></select></label>
-          <label class="fld"><span data-i="f_year"></span><select id="r1Year"></select></label>
-          <label class="fld"><span data-i="f_season"></span><select id="r1Season"></select></label>
-          <label class="fld"><span data-i="f_label"></span><select id="r1Label"></select></label>
+          <div class="fld"><span data-i="f_year"></span><div class="ms" id="r1Year"></div></div>
+          <div class="fld"><span data-i="f_season"></span><div class="ms" id="r1Season"></div></div>
+          <div class="fld"><span data-i="f_label"></span><div class="ms" id="r1Label"></div></div>
           <label class="fld"><span data-i="f_pct"></span><input id="r1Pct" type="number" inputmode="decimal" min="1" max="99" step="0.5"></label>
-          <div class="fld addcell"><button id="r1Add" class="ghost" data-i="f_add"></button></div>
         </div>
+        <button id="r1Add" class="ghost" data-i="f_add"></button>
+        <div id="rulesA"></div>
+      </div>
 
-        <h4 class="sub" data-i="s_r2"></h4>
+      <div class="card segc">
+        <h3 data-i="s_r2"></h3>
         <div class="grid2">
-          <label class="fld"><span data-i="f_mc"></span><select id="r2Mc"></select></label>
-          <label class="fld"><span data-i="f_cat"></span><select id="r2Cat"></select></label>
+          <div class="fld"><span data-i="f_mc"></span><div class="ms" id="r2Mc"></div></div>
+          <div class="fld"><span data-i="f_cat"></span><div class="ms" id="r2Cat"></div></div>
           <label class="fld"><span data-i="f_pct"></span><input id="r2Pct" type="number" inputmode="decimal" min="1" max="99" step="0.5"></label>
-          <div class="fld addcell"><button id="r2Add" class="ghost" data-i="f_add"></button></div>
         </div>
-
-        <div id="rulesBox"></div>
+        <button id="r2Add" class="ghost" data-i="f_add"></button>
+        <div id="rulesB"></div>
       </div>
 
       <div class="card">
