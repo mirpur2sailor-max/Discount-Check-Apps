@@ -41,24 +41,27 @@
   function seasonYear(s) { var m = String(s || '').match(/(?:19|20)\d{2}/g); return m ? +m[m.length - 1] : null; }
   var seasonBase = function (s) { return norm(String(s || '').replace(/\s*\d{4}\s*$/, '')); };
 
-  var hasCond = function (r) { return !!((r.yearOp && r.year) || r.season || r.label || r.mc || r.cat); };
+  var hasCond = function (r) { return !!((r.yearOp === 'le' && r.year) || (r.yearOp === 'eq' && r.years.length) || r.seasons.length || r.labels.length || r.mcs.length || r.cats.length); };
+  var tag = function (k, i) { return t(k) + '-' + (i + 1); };
+  function segIdx(r) { var seg = r.mcs.length ? 1 : 0, n = 0, rs = (D && D.disc && D.disc.rules.indexOf(r) >= 0 ? D.disc : S.disc).rules; for (var i = 0; i < rs.length; i++) { if ((rs[i].mcs.length ? 1 : 0) === seg) { if (rs[i] === r) return n; n++; } } return 0; }
   function ruleMatch(rule, r) {
     if (rule.yearOp === 'le' && !(r.y && r.y <= rule.year)) return false;
-    if (rule.yearOp === 'eq' && r.y !== rule.year) return false;
-    if (rule.season && r.nSeason !== rule.season) return false;
-    if (rule.label && r.nLabel !== rule.label) return false;
-    if (rule.mc && r.nMc !== rule.mc) return false;
-    if (rule.cat && r.nCat !== rule.cat) return false;
+    if (rule.yearOp === 'eq' && rule.years.indexOf(r.y) < 0) return false;
+    if (rule.seasons.length && rule.seasons.indexOf(r.nSeason) < 0) return false;
+    if (rule.labels.length && rule.labels.indexOf(r.nLabel) < 0) return false;
+    if (rule.mcs.length && rule.mcs.indexOf(r.nMc) < 0) return false;
+    if (rule.cats.length && rule.cats.indexOf(r.nCat) < 0) return false;
     return true;
   }
   var styleMatch = function (s, r) { return r.nStyle === s.style && (!s.colour || r.nColour === s.colour); };
   function ruleText(r) {
     var p = [];
-    if (r.yearOp && r.year) p.push(t(r.yearOp === 'le' ? 'r_year_le' : 'r_year_eq', { y: r.year }));
-    if (r.season) p.push(t('r_season', { s: r.season }));
-    if (r.label) p.push(t('r_label', { l: r.label }));
-    if (r.mc) p.push(t('r_mc', { m: r.mc }));
-    if (r.cat) p.push(t('r_cat', { c: r.cat }));
+    if (r.yearOp === 'le' && r.year) p.push(t('r_year_le', { y: r.year }));
+    if (r.yearOp === 'eq' && r.years.length) p.push(t('r_year_eq', { y: r.years.join(', ') }));
+    if (r.seasons.length) p.push(t('r_season', { s: r.seasons.join(', ') }));
+    if (r.labels.length) p.push(t('r_label', { l: r.labels.join(', ') }));
+    if (r.mcs.length) p.push(t('r_mc', { m: r.mcs.join(', ') }));
+    if (r.cats.length) p.push(t('r_cat', { c: r.cats.join(', ') }));
     return p.join(' · ');
   }
   var styleText = function (s) { return s.colour ? t('r_style_col', { s: s.style, c: s.colour }) : t('r_style', { s: s.style }); };
@@ -76,7 +79,7 @@
     var rules = d.rules.filter(function (r) { return r.on && r.pct > 0 && hasCond(r); });
     var styles = d.styles.filter(function (s) { return s.on && s.pct > 0 && s.style; });
     var lists = d.lists.map(function (l) { return { pct: l.pct, name: l.name, keys: new Set(l.keys), bcs: new Set(l.barcodes) }; });
-    var pull = d.pull ? { keys: new Set(d.pull.keys), bcs: new Set(d.pull.barcodes) } : null;
+    var pull = null; if (d.pulls.length) { pull = { keys: new Set(), bcs: new Set() }; d.pulls.forEach(function (p) { p.keys.forEach(function (k) { pull.keys.add(k); }); p.barcodes.forEach(function (b) { pull.bcs.add(b); }); }); }
     S.byBarcode = new Map(); S.byKey = new Map(); S.groups = null;
     S.rows = st.rows.map(function (a) {
       var r = { barcode: a[0], style: a[1], colour: a[2], size: a[3], mc: a[4], label: a[5], gender: a[6], cat: a[7], season: a[8], a01: a[9], qty: a[10], mrp: a[11] };
@@ -349,19 +352,23 @@
     h += '<div class="odc"><span class="pill ' + (on ? 'ok' : 'off') + '">' + t(on ? 'od_on' : 'od_off') + '</span>' + (on ? '' : '<p class="muted">' + t('od_off_note') + '</p>') +
       '<p class="muted small" style="margin:8px 0 0">' + t('od_upd', { d: esc(d.updated || '—') }) + '<br>' + t('od_stock', { d: esc(S.stock.updated || '—') }) + '</p></div>';
     var rows = [];
-    d.rules.forEach(function (r) { if (r.on && r.pct > 0 && hasCond(r)) { var c = countRows(function (x) { return ruleMatch(r, x); }); rows.push([ruleText(r), r.pct, c]); } });
-    d.styles.forEach(function (s) { if (s.on && s.pct > 0) { var c = countRows(function (x) { return styleMatch(s, x); }); rows.push([styleText(s), s.pct, c]); } });
-    d.lists.forEach(function (l) { var ks = new Set(l.keys), bs = new Set(l.barcodes), c = countRows(function (x) { return ks.has(x.key) || bs.has(x.barcode); }); rows.push([(l.name || t('src_list')), l.pct, c]); });
+    d.rules.forEach(function (r) { if (r.on && r.pct > 0 && hasCond(r)) { var c = countRows(function (x) { return ruleMatch(r, x); }); rows.push([tag(r.mcs.length ? 'n_b' : 'n_a', segIdx(r)), ruleText(r), r.pct, c]); } });
+    d.styles.forEach(function (s) { if (s.on && s.pct > 0) { var c = countRows(function (x) { return styleMatch(s, x); }); rows.push([tag('n_s', d.styles.indexOf(s)), styleText(s), s.pct, c]); } });
+    d.lists.forEach(function (l) { var ks = new Set(l.keys), bs = new Set(l.barcodes), c = countRows(function (x) { return ks.has(x.key) || bs.has(x.barcode); }); rows.push([tag('n_l', d.lists.indexOf(l)), (l.name || t('src_list')), l.pct, c]); });
     h += '<div class="odc"><h3>' + t('od_rules') + '</h3>';
     if (!on || (!rows.length && !(d.defaultPct > 0))) h += '<p class="muted">' + t('od_none') + '</p>';
     else {
-      rows.forEach(function (x) { h += '<div class="odr"><span>' + esc(x[0]) + '<small>' + t('od_matched', { b: fmt(x[2].b), p: fmt(x[2].p) }) + '</small></span><span class="pc">' + pctTxt(x[1]) + '%</span></div>'; });
+      rows.forEach(function (x) { h += '<div class="odr"><span><b class="num">' + esc(x[0]) + '</b> ' + esc(x[1]) + '<small>' + t('od_matched', { b: fmt(x[3].b), p: fmt(x[3].p) }) + '</small></span><span class="pc">' + pctTxt(x[2]) + '%</span></div>'; });
       if (d.defaultPct > 0) h += '<div class="odr"><span>' + t('od_default') + '</span><span class="pc">' + pctTxt(d.defaultPct) + '%</span></div>';
     }
     h += '<p class="muted small" style="margin:10px 0 0">' + t('od_rule') + '</p></div>';
     h += '<div class="odc"><h3>' + t('od_pull') + '</h3>';
     var pc = S.rows.filter(function (r) { return r.pull; });
-    if (on && d.pull && pc.length) h += '<p style="margin:0"><span class="pill pull">' + t('od_pull_n', { b: fmt(pc.length), s: fmt(new Set(pc.map(function (r) { return r.key; })).size) }) + '</span></p>'; else h += '<p class="muted">' + t('od_pull_none') + '</p>';
+    if (on && d.pulls.length && pc.length) {
+      h += d.pulls.map(function (p, i) { var ks = new Set(p.keys), bs = new Set(p.barcodes), c = countRows(function (x) { return ks.has(x.key) || bs.has(x.barcode); });
+        return '<div class="odr"><span><b class="num">' + esc(tag('n_p', i)) + '</b> ' + esc(p.name) + '<small>' + t('od_matched', { b: fmt(c.b), p: fmt(c.p) }) + '</small></span><span class="pc" style="color:var(--pull)">' + t('grp_pull') + '</span></div>'; }).join('');
+      h += '<p style="margin:8px 0 0"><span class="pill pull">' + t('od_pull_n', { b: fmt(pc.length), s: fmt(new Set(pc.map(function (r) { return r.key; })).size) }) + '</span></p>';
+    } else h += '<p class="muted">' + t('od_pull_none') + '</p>';
     h += '</div>';
     h += '<div class="odc"><h3>' + t('od_summary') + '</h3>' + groupsInfo().map(function (g) {
       return '<div class="odr"><span>' + t('od_pcs', { n: fmt(g.qty), s: fmt(g.styles.size) }) + '</span><span class="pc" style="color:var(--' + (g.pull ? 'pull' : g.pct >= 50 ? 'd50' : g.pct > 0 ? 'd30' : 'd0') + ')">' + (g.pull ? t('grp_pull') : g.pct > 0 ? pctTxt(g.pct) + '%' : t('grp_none')) + '</span></div>';
@@ -484,37 +491,72 @@
     return (allKey ? '<option value="">' + t(allKey) + '</option>' : '') + list.map(function (x) { return '<option value="' + esc(x) + '"' + (String(x) === String(cur) ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
   }
   var uniq = function (f) { var s = new Set(); S.rows.forEach(function (r) { var v = f(r); if (v) s.add(v); }); return Array.from(s); };
+  /* multi-select dropdown */
+  var MSs = [];
+  function makeMS(id, allKey, onChange) {
+    var el = $(id), o = { sel: new Set(), list: [], q: '', open: false, disabled: false };
+    function sum() { var a = Array.from(o.sel); return !a.length ? t(allKey) : a.length <= 2 ? a.join(', ') : t('ms_n', { n: a.length }); }
+    function drawOpts() {
+      var q = o.q.toUpperCase(), box = el.querySelector('.mso'); if (!box) return;
+      box.innerHTML = o.list.filter(function (x) { return !q || String(x).toUpperCase().indexOf(q) >= 0; }).map(function (x) { return '<label class="msi"><input type="checkbox" value="' + esc(x) + '"' + (o.sel.has(String(x)) ? ' checked' : '') + '><span>' + esc(x) + '</span></label>'; }).join('') || '<p class="muted small" style="padding:8px">—</p>';
+    }
+    function draw() {
+      el.innerHTML = '<button type="button" class="msb"' + (o.disabled ? ' disabled' : '') + '><span>' + esc(sum()) + '</span> ▾</button><div class="msp"' + (o.open ? '' : ' hidden') + '><input class="msq" type="text" autocomplete="off" placeholder="' + esc(t('ms_search')) + '" value="' + esc(o.q) + '"><div class="msa"><button type="button" data-a="clr">' + t('ms_clear') + '</button><button type="button" data-a="close">' + t('ms_done') + '</button></div><div class="mso"></div></div>';
+      drawOpts();
+    }
+    function upd() { var b = el.querySelector('.msb span'); if (b) b.textContent = sum(); }
+    el.addEventListener('click', function (e) {
+      if (e.target.closest('.msb')) { o.open = !o.open; MSs.forEach(function (m) { if (m !== o) m.close(); }); el.querySelector('.msp').hidden = !o.open; return; }
+      var b = e.target.closest('[data-a]'); if (!b) return;
+      if (b.dataset.a === 'clr') { o.sel.clear(); drawOpts(); upd(); if (onChange) onChange(); } else o.close();
+    });
+    el.addEventListener('change', function (e) { var c = e.target; if (c.type !== 'checkbox') return; if (c.checked) o.sel.add(c.value); else o.sel.delete(c.value); upd(); if (onChange) onChange(); });
+    el.addEventListener('input', function (e) { if (e.target.classList.contains('msq')) { o.q = e.target.value; drawOpts(); } });
+    o.close = function () { o.open = false; var p = el.querySelector('.msp'); if (p) p.hidden = true; };
+    o.setOptions = function (list) { o.list = list.map(String); var keep = new Set(); o.sel.forEach(function (x) { if (o.list.indexOf(x) >= 0) keep.add(x); }); o.sel = keep; draw(); };
+    o.get = function () { return Array.from(o.sel); };
+    o.clear = function () { o.sel.clear(); draw(); };
+    o.refresh = draw; o.setDisabled = function (d) { o.disabled = d; draw(); };
+    MSs.push(o); draw(); return o;
+  }
+  document.addEventListener('click', function (e) { MSs.forEach(function (m) { if (m.open && !e.target.closest('.ms')) m.close(); }); });
+  var MS = {
+    year: makeMS('#r1Year', 'f_all_years'), season: makeMS('#r1Season', 'f_all_seasons'), label: makeMS('#r1Label', 'f_all_labels'),
+    mc: makeMS('#r2Mc', 'f_pick_mc', function () { fillCats(); }), cat: makeMS('#r2Cat', 'f_all_cats')
+  };
   function fillSelects() {
-    var cy = $('#r1Year').value, cs = $('#r1Season').value, cl = $('#r1Label').value, cm = $('#r2Mc').value, op = $('#r1Op').value;
-    $('#r1Op').innerHTML = '<option value="">' + t('f_year_none') + '</option><option value="le">' + t('f_year_le') + '</option><option value="eq">' + t('f_year_eq') + '</option>'; $('#r1Op').value = op;
-    $('#r1Year').innerHTML = opts(uniq(function (r) { return r.y; }).sort(function (a, b) { return b - a; }), 'f_year', cy);
-    $('#r1Season').innerHTML = opts(uniq(function (r) { return r.nSeason; }).sort(), 'f_all_seasons', cs);
-    $('#r1Label').innerHTML = opts(uniq(function (r) { return r.nLabel; }).sort(), 'f_all_labels', cl);
-    $('#r2Mc').innerHTML = opts(uniq(function (r) { return r.nMc; }).sort(), 'f_pick_mc', cm); fillCats();
+    var op = $('#r1Op').value || 'eq';
+    $('#r1Op').innerHTML = '<option value="eq">' + t('f_year_eq') + '</option><option value="le">' + t('f_year_le') + '</option>'; $('#r1Op').value = op;
+    MS.year.setOptions(uniq(function (r) { return r.y; }).sort(function (a, b) { return b - a; }));
+    MS.season.setOptions(uniq(function (r) { return r.nSeason; }).sort());
+    MS.label.setOptions(uniq(function (r) { return r.nLabel; }).sort());
+    MS.mc.setOptions(uniq(function (r) { return r.nMc; }).sort()); fillCats();
   }
   function fillCats() {
-    var mc = $('#r2Mc').value, cc = $('#r2Cat').value, s = new Set(); S.rows.forEach(function (r) { if (mc && r.nMc === mc && r.nCat) s.add(r.nCat); });
-    $('#r2Cat').innerHTML = opts(Array.from(s).sort(), 'f_all_cats', cc); $('#r2Cat').disabled = !mc;
+    var mcs = new Set(MS.mc.get()), s = new Set(); S.rows.forEach(function (r) { if (mcs.has(r.nMc) && r.nCat) s.add(r.nCat); });
+    MS.cat.setOptions(Array.from(s).sort()); MS.cat.setDisabled(!mcs.size);
   }
-  $('#r2Mc').addEventListener('change', function () { $('#r2Cat').value = ''; fillCats(); });
 
-  function rowHTML(kind, id, on, title, sub, pct) {
-    return '<div class="rrow' + (on ? '' : ' off') + '"><input type="checkbox" data-t="' + kind + '" data-id="' + id + '"' + (on ? ' checked' : '') + '><div class="rt"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></div><span class="pc">' + pctTxt(pct) + '%</span><button class="x" data-del="' + kind + '" data-id="' + id + '" aria-label="delete">✕</button></div>';
+  function rowHTML(kind, id, on, title, sub, pct, num) {
+    return '<div class="rrow' + (on ? '' : ' off') + '"><input type="checkbox" data-t="' + kind + '" data-id="' + id + '"' + (on ? ' checked' : '') + '><span class="num">' + esc(num || '') + '</span><div class="rt"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></div><span class="pc">' + pctTxt(pct) + '%</span><button class="x" data-del="' + kind + '" data-id="' + id + '" aria-label="delete">✕</button></div>';
   }
   function renderRules() {
-    $('#rulesBox').innerHTML = D.disc.rules.length ? D.disc.rules.map(function (r) {
-      var c = countRows(function (x) { return ruleMatch(r, x); }); return rowHTML('rule', r.id, r.on, ruleText(r) || '—', t('od_matched', { b: fmt(c.b), p: fmt(c.p) }), r.pct);
-    }).join('') : '<p class="muted small">' + t('rules_empty') + '</p>';
+    [['#rulesA', 0, 'n_a'], ['#rulesB', 1, 'n_b']].forEach(function (g) {
+      var n = 0, h = D.disc.rules.map(function (r) {
+        if ((r.mcs.length ? 1 : 0) !== g[1]) return '';
+        var c = countRows(function (x) { return ruleMatch(r, x); }); return rowHTML('rule', r.id, r.on, ruleText(r) || '—', t('od_matched', { b: fmt(c.b), p: fmt(c.p) }), r.pct, tag(g[2], n++));
+      }).join('');
+      $(g[0]).innerHTML = h || '<p class="muted small">' + t('rules_empty') + '</p>';
+    });
   }
   function renderStyles() {
-    $('#stylesBox').innerHTML = D.disc.styles.map(function (s) { var c = countRows(function (x) { return styleMatch(s, x); }); return rowHTML('style', s.id, s.on, styleText(s), t('od_matched', { b: fmt(c.b), p: fmt(c.p) }), s.pct); }).join('');
+    $('#stylesBox').innerHTML = D.disc.styles.map(function (s, i) { var c = countRows(function (x) { return styleMatch(s, x); }); return rowHTML('style', s.id, s.on, styleText(s), t('od_matched', { b: fmt(c.b), p: fmt(c.p) }), s.pct, tag('n_s', i)); }).join('');
   }
   function renderListsBox() {
-    $('#listsBox').innerHTML = D.disc.lists.map(function (l, i) { return '<div class="lrow"><span><b>' + pctTxt(l.pct) + '%</b> · ' + esc(l.name) + '<br><small class="muted">' + fmt(l.keys.length + l.barcodes.length) + ' · ' + esc(l.added) + '</small></span><button data-rmlist="' + i + '">✕</button></div>'; }).join('');
+    $('#listsBox').innerHTML = D.disc.lists.map(function (l, i) { return '<div class="lrow"><span><b class="num">' + esc(tag('n_l', i)) + '</b> <b>' + pctTxt(l.pct) + '%</b> · ' + esc(l.name) + '<br><small class="muted">' + fmt(l.keys.length + l.barcodes.length) + ' · ' + esc(l.added) + '</small></span><button data-rmlist="' + i + '">✕</button></div>'; }).join('');
   }
   function renderPullBox() {
-    var p = D.disc.pull;
-    $('#pullBox').innerHTML = p ? '<div class="lrow"><span><b style="color:var(--pull)">' + t('pull_short') + '</b> · ' + t('s_pull_cur', { name: esc(p.name), k: fmt(p.keys.length) }) + '</span><button data-rmpull="1">✕</button></div>' : '';
+    $('#pullBox').innerHTML = D.disc.pulls.map(function (p, i) { return '<div class="lrow"><span><b class="num">' + esc(tag('n_p', i)) + '</b> <b style="color:var(--pull)">' + t('pull_short') + '</b> · ' + t('s_pull_cur', { name: esc(p.name), k: fmt(p.keys.length) }) + '</span><button data-rmpull="' + p.id + '">✕</button></div>'; }).join('');
   }
   function renderChips() {
     var cnt = new Map(); S.rows.forEach(function (r) { cnt.set(r.nLabel, (cnt.get(r.nLabel) || 0) + 1); });
@@ -545,15 +587,15 @@
   /* rule forms */
   var okPct = function (p) { return p > 0 && p < 100; };
   $('#r1Add').addEventListener('click', function () {
-    var op = $('#r1Op').value, yr = +$('#r1Year').value || 0, pc = parseFloat($('#r1Pct').value);
-    var rule = SailorParse.normRule({ pct: pc, yearOp: yr ? op : '', year: op ? yr : 0, season: $('#r1Season').value, label: $('#r1Label').value });
+    var op = $('#r1Op').value || 'eq', yrs = MS.year.get().map(Number), pc = parseFloat($('#r1Pct').value);
+    var rule = SailorParse.normRule({ pct: pc, yearOp: yrs.length ? op : '', year: op === 'le' ? Math.max.apply(null, yrs.concat([0])) : 0, years: op === 'eq' ? yrs : [], seasons: MS.season.get(), labels: MS.label.get() });
     if (!hasCond(rule)) { toast(t('toast_need_cond')); return; } if (!okPct(pc)) { toast(t('toast_need_pct')); return; }
-    D.disc.rules.push(rule); $('#r1Pct').value = ''; renderRules(); markDirty(); toast(t('toast_added'));
+    D.disc.rules.push(rule); $('#r1Pct').value = ''; MS.year.clear(); MS.season.clear(); MS.label.clear(); renderRules(); markDirty(); toast(t('toast_added'));
   });
   $('#r2Add').addEventListener('click', function () {
-    var mc = $('#r2Mc').value, pc = parseFloat($('#r2Pct').value);
-    if (!mc) { toast(t('f_pick_mc')); return; } if (!okPct(pc)) { toast(t('toast_need_pct')); return; }
-    D.disc.rules.push(SailorParse.normRule({ pct: pc, mc: mc, cat: $('#r2Cat').value })); $('#r2Pct').value = ''; renderRules(); markDirty(); toast(t('toast_added'));
+    var mcs = MS.mc.get(), pc = parseFloat($('#r2Pct').value);
+    if (!mcs.length) { toast(t('f_pick_mc')); return; } if (!okPct(pc)) { toast(t('toast_need_pct')); return; }
+    D.disc.rules.push(SailorParse.normRule({ pct: pc, mcs: mcs, cats: MS.cat.get() })); $('#r2Pct').value = ''; MS.mc.clear(); fillCats(); renderRules(); markDirty(); toast(t('toast_added'));
   });
   function updStyleHint() {
     var s = norm($('#stStyle').value), cur = $('#stColour').value, h = $('#stHint');
@@ -573,9 +615,9 @@
     if (cb) { var it = arr(cb.dataset.t).filter(function (x) { return x.id === cb.dataset.id; })[0]; if (it) { it.on = cb.checked; (cb.dataset.t === 'rule' ? renderRules : renderStyles)(); markDirty(); } }
     if (del) { var k = del.dataset.del, a = arr(k), i = a.findIndex(function (x) { return x.id === del.dataset.id; }); if (i >= 0) { a.splice(i, 1); (k === 'rule' ? renderRules : renderStyles)(); markDirty(); } }
   }
-  $('#rulesBox').addEventListener('click', rowAction); $('#stylesBox').addEventListener('click', rowAction);
+  $('#rulesA').addEventListener('click', rowAction); $('#rulesB').addEventListener('click', rowAction); $('#stylesBox').addEventListener('click', rowAction);
   $('#listsBox').addEventListener('click', function (e) { var b = e.target.closest('[data-rmlist]'); if (b) { D.disc.lists.splice(+b.dataset.rmlist, 1); renderListsBox(); markDirty(); } });
-  $('#pullBox').addEventListener('click', function (e) { if (e.target.closest('[data-rmpull]')) { D.disc.pull = null; renderPullBox(); markDirty(); } });
+  $('#pullBox').addEventListener('click', function (e) { var b = e.target.closest('[data-rmpull]'); if (b) { D.disc.pulls = D.disc.pulls.filter(function (p) { return p.id !== b.dataset.rmpull; }); renderPullBox(); markDirty(); } });
   $('#accChips').addEventListener('click', function (e) {
     var b = e.target.closest('[data-lab]'); if (!b) return; var a = D.disc.vat.accessoryLabels, k = b.dataset.lab, i = a.indexOf(k); if (i >= 0) a.splice(i, 1); else a.push(k); renderChips(); markDirty();
   });
@@ -606,7 +648,7 @@
   $('#filePull').addEventListener('change', function (e) {
     var f = e.target.files[0]; if (!f) return; var el = $('#pullPrev'); prev(el, t('s_reading'), true);
     tick1().then(loadXLSX).then(function () { return readFile(f); }).then(function (buf) { return SailorParse.parsePullList(window.XLSX, buf, baseName(f)); }).then(function (l) {
-      D.disc.pull = l; var ks = new Set(l.keys), n = 0; S.rows.forEach(function (r) { if (ks.has(r.key)) n++; });
+      l = SailorParse.normPull(l, D.disc.pulls.length); D.disc.pulls = D.disc.pulls.filter(function (p) { return p.name !== l.name; }); D.disc.pulls.push(l); var ks = new Set(l.keys), n = 0; S.rows.forEach(function (r) { if (ks.has(r.key)) n++; });
       renderPullBox(); markDirty(); prev(el, t('s_pull_ok', { k: fmt(l.keys.length), b: fmt(n) }), true);
     }).catch(function (err) { prev(el, err.message || String(err), false); });
     e.target.value = '';
